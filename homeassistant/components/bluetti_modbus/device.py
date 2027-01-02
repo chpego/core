@@ -22,7 +22,7 @@ class BluettiModbusModel:
 
     name: str
     device_class: type[BalcoDevice]
-    # Whether the pack summary and the expansion packs are read.
+    # Left off on a Balco 500: its pack summary is not verified under load yet.
     has_packs: bool
 
 
@@ -59,14 +59,6 @@ def restricted_device(unit: ModbusUnit, model: BluettiModbusModel) -> BalcoDevic
     device.restrict_fields(
         name for name in device.field_names() if name not in left_out
     )
-    return device
-
-
-def settings_device(unit: ModbusUnit, model: BluettiModbusModel) -> BalcoDevice:
-    """Return the power station restricted to its settings."""
-    device = model.device_class(unit)
-    # With the serial number, so settings only come from this entry's device.
-    device.restrict_fields(SETTINGS_FIELDS | {"d_serial"})
     return device
 
 

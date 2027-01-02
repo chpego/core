@@ -55,21 +55,10 @@ def _user_input(host: str = HOST, unit_id: int = UNIT_ID) -> dict[str, Any]:
     }
 
 
-@pytest.mark.parametrize(
-    ("unit_fixture", "title"),
-    [
-        pytest.param("mock_modbus_unit", "Balco 260", id="balco260"),
-        pytest.param("mock_balco500_unit", "Balco 500", id="balco500"),
-    ],
-)
-async def test_user_flow(
-    hass: HomeAssistant,
-    request: pytest.FixtureRequest,
-    unit_fixture: str,
-    title: str,
-) -> None:
+@pytest.mark.parametrize("model", ["Balco 260", "Balco 500"])
+@pytest.mark.usefixtures("mock_modbus_unit")
+async def test_user_flow(hass: HomeAssistant, model: str) -> None:
     """A device on the network is probed and its entry created."""
-    request.getfixturevalue(unit_fixture)
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": SOURCE_USER}
     )
@@ -81,7 +70,7 @@ async def test_user_flow(
     await hass.async_block_till_done()
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["title"] == title
+    assert result["title"] == model
     assert result["data"] == bluetti_data()
     assert result["result"].unique_id == SERIAL
 
@@ -384,33 +373,24 @@ def _bluetti_info(host: str = HOST, model: str = "Balco260") -> ZeroconfServiceI
 
 
 @pytest.mark.parametrize(
-    ("discovery_info", "unit_fixture", "title"),
+    ("discovery_info", "model"),
     [
-        pytest.param(_zeroconf_info(), "mock_modbus_unit", "Balco 260", id="http"),
-        pytest.param(_bluetti_info(), "mock_modbus_unit", "Balco 260", id="bluetti"),
-        pytest.param(
-            _bluetti_info(model="Balco500"),
-            "mock_balco500_unit",
-            "Balco 500",
-            id="balco500",
-        ),
+        pytest.param(_zeroconf_info(), "Balco 260", id="http"),
+        pytest.param(_bluetti_info(), "Balco 260", id="bluetti"),
+        pytest.param(_bluetti_info(model="Balco500"), "Balco 500", id="balco500"),
     ],
 )
+@pytest.mark.usefixtures("mock_modbus_unit")
 async def test_zeroconf_flow(
-    hass: HomeAssistant,
-    request: pytest.FixtureRequest,
-    discovery_info: ZeroconfServiceInfo,
-    unit_fixture: str,
-    title: str,
+    hass: HomeAssistant, discovery_info: ZeroconfServiceInfo, model: str
 ) -> None:
     """A discovered power station is probed, confirmed and added."""
-    request.getfixturevalue(unit_fixture)
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": SOURCE_ZEROCONF}, data=discovery_info
     )
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "zeroconf_confirm"
-    assert result["description_placeholders"] == {"name": title, "host": HOST}
+    assert result["description_placeholders"] == {"name": model, "host": HOST}
     assert (
         hass.config_entries.flow.async_get(result["flow_id"])["context"]["unique_id"]
         == SERIAL
@@ -420,7 +400,7 @@ async def test_zeroconf_flow(
     await hass.async_block_till_done()
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["title"] == title
+    assert result["title"] == model
     assert result["data"] == bluetti_data()
     assert result["result"].unique_id == SERIAL
 

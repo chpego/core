@@ -17,8 +17,12 @@ TO_REDACT = {"d_serial", "b_serial"}
 # the ones this integration does not poll, should its read plan grow.
 SERIAL_ADDRESSES = frozenset(
     address
-    for device in (model.device_class for model in MODELS.values())
-    for field in (device.d_serial, device.b_serial, device.d_iot_serial)
+    for model in MODELS.values()
+    for field in (
+        model.device_class.d_serial,
+        model.device_class.b_serial,
+        model.device_class.d_iot_serial,
+    )
     for address in range(field.address, field.address + field.count)
 )
 

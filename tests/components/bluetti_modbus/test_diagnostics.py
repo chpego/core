@@ -2,9 +2,10 @@
 
 from unittest.mock import AsyncMock, patch
 
-from bluetti_modbus_lib import Balco260
+from bluetti_modbus_lib import Balco260, Balco500
 from modbus_connection import ModbusTimeoutError
 from modbus_connection.mock import MockModbusUnit
+import pytest
 from pytest_homeassistant.common import MockConfigEntry
 from pytest_homeassistant.components.diagnostics import get_diagnostics_for_config_entry
 from pytest_homeassistant.typing import ClientSessionGenerator
@@ -58,10 +59,18 @@ async def test_diagnostics_list_active_codes(
     }
 
 
+@pytest.mark.parametrize(
+    ("model", "device_class"),
+    [
+        pytest.param("Balco 260", Balco260, id="balco260"),
+        pytest.param("Balco 500", Balco500, id="balco500"),
+    ],
+)
 async def test_diagnostics_leave_out_serial_registers(
     hass: HomeAssistant,
     hass_client: ClientSessionGenerator,
     mock_config_entry: MockConfigEntry,
+    device_class: type[Balco260 | Balco500],
 ) -> None:
     """Test no register holding a serial number is in the raw dump."""
     await setup_integration(hass, mock_config_entry)
@@ -70,7 +79,7 @@ async def test_diagnostics_leave_out_serial_registers(
     # to return all three ranges and their neighbours.
     raw = {"holding": dict.fromkeys(SERIAL_ADDRESSES, 1)}
     raw["holding"] |= {50205: 1, 50210: 1, 51205: 1, 51210: 1, 53006: 1, 53011: 1}
-    with patch.object(Balco260, "async_read_raw", AsyncMock(return_value=raw)):
+    with patch.object(device_class, "async_read_raw", AsyncMock(return_value=raw)):
         diag = await get_diagnostics_for_config_entry(
             hass, hass_client, mock_config_entry
         )

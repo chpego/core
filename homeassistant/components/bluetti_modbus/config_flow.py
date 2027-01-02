@@ -67,7 +67,7 @@ class BluettiModbusFlowHandler(ConfigFlow, domain=DOMAIN):
     VERSION = 1
 
     _discovered: dict[str, Any]
-    _model: str
+    _model_name: str
     _host: str | None = None
 
     @override
@@ -96,7 +96,7 @@ class BluettiModbusFlowHandler(ConfigFlow, domain=DOMAIN):
                 # discovery of it is replaced rather than blocking this setup.
                 await self.async_set_unique_id(serial, raise_on_progress=False)
                 self._abort_if_unique_id_configured()
-                return self.async_create_entry(title=self._model, data=user_input)
+                return self.async_create_entry(title=self._model_name, data=user_input)
 
         return self.async_show_form(
             step_id="user", data_schema=STEP_USER, errors=errors
@@ -146,7 +146,7 @@ class BluettiModbusFlowHandler(ConfigFlow, domain=DOMAIN):
             )
 
         self._discovered = data
-        self.context["title_placeholders"] = {"name": self._model, "host": host}
+        self.context["title_placeholders"] = {"name": self._model_name, "host": host}
         return await self.async_step_zeroconf_confirm()
 
     @override
@@ -159,12 +159,14 @@ class BluettiModbusFlowHandler(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         """Confirm setting up a discovered power station."""
         if user_input is not None:
-            return self.async_create_entry(title=self._model, data=self._discovered)
+            return self.async_create_entry(
+                title=self._model_name, data=self._discovered
+            )
 
         return self.async_show_form(
             step_id="zeroconf_confirm",
             description_placeholders={
-                "name": self._model,
+                "name": self._model_name,
                 "host": self._discovered[CONF_HOST],
             },
         )
@@ -202,6 +204,8 @@ class BluettiModbusFlowHandler(ConfigFlow, domain=DOMAIN):
     ) -> tuple[dict[str, str], str | None]:
         """Probe the device, returning form errors and its serial number.
 
+        Also keeps the name of its model, for the title of the entry.
+
         The serial number is ``None`` only alongside a non-empty errors
         dict - a successful probe always confirms one.
         """
@@ -224,8 +228,8 @@ class BluettiModbusFlowHandler(ConfigFlow, domain=DOMAIN):
 
         if (model := MODELS.get(device.values["d_inverter_type"])) is None:
             return {"base": "unsupported_device"}, None
-        self._model = model.name
-        serial = device.values.get("d_serial")
+        self._model_name = model.name
+        serial = device.values["d_serial"]
         if not serial:
             return {"base": "invalid_serial"}, None
         return {}, str(serial)

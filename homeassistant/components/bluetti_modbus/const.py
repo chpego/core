@@ -62,18 +62,19 @@ EXCLUDED_FIELDS: Final = frozenset(
         "d_inverter_3_c",
         # Always 0 on the Balco 260 tested, whose four PV inputs are all DC.
         "pv_ac_count",
-        # Equal to a total already exposed on a single-phase, single-inverter unit.
+        # Equal to a total already exposed on a single-phase, single-inverter
+        # unit, except the status: a running Balco 500 reads "Stop" there.
         "pv_i_p_local",
         "g_1_i_p",
         "ac_1_o_p",
         "d_inverter_1_p",
-        # Reads "Stop" on a Balco 500 whose inverter is running.
         "d_inverter_1_status",
-        # Balco 500 only, and never seen changing on a real unit yet.
+        # Balco 500 only, and always 0 on the unit tested.
         "pv_ac_p_local",
         "g_o_e_local",
         "pv_i_e_local",
         "pv_ac_e_local",
+        # Balco 500 only, not exposed yet.
         "b_t_avg",
         # Identity of the battery pack and IoT module, not of this device.
         "b_type",

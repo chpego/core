@@ -24,6 +24,7 @@ from pytest_homeassistant.typing import ClientSessionGenerator, WebSocketGenerat
 from syrupy.assertion import SnapshotAssertion
 
 from homeassistant.components.bluetti_modbus.const import DOMAIN, SCAN_INTERVAL
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
@@ -747,3 +748,16 @@ async def test_pack_values_in_diagnostics(
     for values in diag["packs"].values():
         assert values["b_serial"] == "**REDACTED**"
     assert diag["packs"]["42"]["b_soc"] == 85
+
+
+@pytest.mark.parametrize("model", ["Balco 500"])
+async def test_pack_units_are_only_read_on_a_balco_260(
+    hass: HomeAssistant,
+    mock_modbus_connection: MockModbusConnection,
+    mock_config_entry: MockConfigEntry,
+) -> None:
+    """A Balco 500 is set up without its pack summary or expansion packs."""
+    await setup_integration(hass, mock_config_entry)
+
+    assert mock_config_entry.state is ConfigEntryState.LOADED
+    assert not mock_modbus_connection.for_unit(AGGREGATE_SLAVE_ID).read_events

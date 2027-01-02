@@ -3,7 +3,7 @@
 import logging
 from unittest.mock import patch
 
-from bluetti_modbus_lib import AGGREGATE_SLAVE_ID, Balco260, get_device
+from bluetti_modbus_lib import AGGREGATE_SLAVE_ID, get_device
 from freezegun.api import FrozenDateTimeFactory
 from modbus_connection import (
     AcknowledgeError,
@@ -74,15 +74,28 @@ async def test_load_unload_entry(
 
 
 @pytest.mark.parametrize(
-    ("bms_count", "sw_version"),
+    ("model", "model_id", "bms_count", "sw_version"),
     [
         pytest.param(
+            "Balco 260",
+            "Balco260",
             1,
             "ARM 50011.01.12, DSP 50014.01.10, IoT 50012.01.19, BMS 50008.01.10",
             id="bms",
         ),
         pytest.param(
-            0, "ARM 50011.01.12, DSP 50014.01.10, IoT 50012.01.19", id="no_bms"
+            "Balco 260",
+            "Balco260",
+            0,
+            "ARM 50011.01.12, DSP 50014.01.10, IoT 50012.01.19",
+            id="no_bms",
+        ),
+        pytest.param(
+            "Balco 500",
+            "Balco500",
+            1,
+            "DSP 50032.01.18, IoT 50013.02.15, BMS 50018.01.18",
+            id="balco500",
         ),
     ],
 )
@@ -91,6 +104,8 @@ async def test_device_info(
     device_registry: dr.DeviceRegistry,
     mock_config_entry: MockConfigEntry,
     mock_modbus_unit: MockModbusUnit,
+    model: str,
+    model_id: str,
     bms_count: int,
     sw_version: str,
 ) -> None:
@@ -103,9 +118,9 @@ async def test_device_info(
     )
     assert device_entry is not None
     assert device_entry.manufacturer == "BLUETTI"
-    assert device_entry.model == "Balco 260"
-    assert device_entry.model_id == "Balco260"
-    assert device_entry.name == "Balco 260"
+    assert device_entry.model == model
+    assert device_entry.model_id == model_id
+    assert device_entry.name == model
     assert device_entry.configuration_url == f"http://{HOST}"
     assert device_entry.serial_number == SERIAL
     assert device_entry.sw_version == sw_version
@@ -199,7 +214,8 @@ async def test_setup_retry_when_the_model_is_not_supported(
     mock_modbus_unit: MockModbusUnit,
 ) -> None:
     """Another kind of device answering at the address is not set up."""
-    field = Balco260.d_inverter_type
+    field = get_device("balco260").get_field("d_inverter_type")
+    assert field is not None
     for offset, word in enumerate(field.encode("EP2000")):
         mock_modbus_unit.holding[field.address + offset] = word
 
@@ -359,19 +375,24 @@ async def test_failed_refresh_goes_unavailable_then_recovers(
     ]
 
 
+@pytest.mark.parametrize(
+    "busy_attempt",
+    [pytest.param(1, id="identity"), pytest.param(2, id="readings")],
+)
 async def test_transient_busy_response_is_retried(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
     mock_modbus_unit: MockModbusUnit,
+    busy_attempt: int,
 ) -> None:
-    """A device that asks for a retry once does not fail the refresh."""
+    """A device that asks for a retry once does not fail the setup."""
     read_holding_registers = mock_modbus_unit.read_holding_registers
     attempts = 0
 
     async def busy_once(address: int, count: int) -> list[int]:
         nonlocal attempts
         attempts += 1
-        if attempts == 1:
+        if attempts == busy_attempt:
             raise AcknowledgeError
         return await read_holding_registers(address, count)
 
@@ -385,18 +406,26 @@ async def test_transient_busy_response_is_retried(
     assert state.state != STATE_UNAVAILABLE
 
 
-async def test_dead_link_on_the_retry_still_fails_the_refresh(
+@pytest.mark.parametrize(
+    "busy_attempt",
+    [pytest.param(1, id="identity"), pytest.param(2, id="readings")],
+)
+async def test_dead_link_on_the_retry_still_fails_the_setup(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
     mock_modbus_unit: MockModbusUnit,
+    busy_attempt: int,
 ) -> None:
     """A device that goes fully silent right after asking for a retry still fails."""
+    read_holding_registers = mock_modbus_unit.read_holding_registers
     attempts = 0
 
     async def busy_then_dead(address: int, count: int) -> list[int]:
         nonlocal attempts
         attempts += 1
-        if attempts == 1:
+        if attempts < busy_attempt:
+            return await read_holding_registers(address, count)
+        if attempts == busy_attempt:
             raise AcknowledgeError
         raise ModbusTimeoutError("link died")
 

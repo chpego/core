@@ -42,6 +42,21 @@ async def test_sensors(
     await snapshot_platform(hass, entity_registry, snapshot, mock_config_entry.entry_id)
 
 
+@pytest.mark.parametrize("model", ["Balco 500"])
+@pytest.mark.usefixtures("entity_registry_enabled_by_default")
+@patch("homeassistant.components.bluetti_modbus.PLATFORMS", [Platform.SENSOR])
+async def test_balco500_sensors(
+    hass: HomeAssistant,
+    entity_registry: er.EntityRegistry,
+    mock_config_entry: MockConfigEntry,
+    snapshot: SnapshotAssertion,
+) -> None:
+    """Only the sensors a Balco 500 has readings for are created."""
+    await setup_integration(hass, mock_config_entry)
+
+    await snapshot_platform(hass, entity_registry, snapshot, mock_config_entry.entry_id)
+
+
 async def test_inverter_power_is_signed(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,

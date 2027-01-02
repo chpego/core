@@ -19,6 +19,7 @@ from pytest_homeassistant.common import MockConfigEntry, load_json_object_fixtur
 from homeassistant.components.bluetti_modbus.const import CONF_UNIT_ID, DOMAIN
 from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.core import HomeAssistant
+from homeassistant.util import slugify
 
 HOST = "1.2.3.4"
 PORT = 502
@@ -38,9 +39,13 @@ def bluetti_data(unit_id: int = UNIT_ID) -> dict[str, Any]:
     }
 
 
-def seed_unit(unit: MockModbusUnit) -> None:
-    """Seed a mock unit with registers captured from a real Balco260."""
-    unit.load_raw(load_json_object_fixture("balco260_registers.json", DOMAIN))
+def seed_unit(unit: MockModbusUnit, model: str = "Balco 260") -> None:
+    """Seed a mock unit with registers captured from a real power station."""
+    unit.load_raw(
+        load_json_object_fixture(
+            f"{slugify(model, separator='')}_registers.json", DOMAIN
+        )
+    )
     unit.holding[SERIAL_ADDRESS] = int(SERIAL)
 
 
@@ -72,7 +77,15 @@ def mock_shared_connection(
 
 
 @pytest.fixture
-def mock_modbus_unit(mock_modbus_connection: MockModbusConnection) -> MockModbusUnit:
+def model() -> str:
+    """The model to set up, overridden by the tests that need another one."""
+    return "Balco 260"
+
+
+@pytest.fixture
+def mock_modbus_unit(
+    mock_modbus_connection: MockModbusConnection, model: str
+) -> MockModbusUnit:
     """A seeded BLUETTI power station on unit ``UNIT_ID``.
 
     Overrides the library plugin's ``mock_modbus_unit`` to preload every
@@ -80,7 +93,7 @@ def mock_modbus_unit(mock_modbus_connection: MockModbusConnection) -> MockModbus
     aggregate unit ID.
     """
     unit = mock_modbus_connection.for_unit(UNIT_ID)
-    seed_unit(unit)
+    seed_unit(unit, model)
     mock_modbus_connection.for_unit(AGGREGATE_SLAVE_ID).load_raw(
         load_json_object_fixture("balco260_pack_summary_registers.json", DOMAIN)
     )
@@ -88,32 +101,12 @@ def mock_modbus_unit(mock_modbus_connection: MockModbusConnection) -> MockModbus
 
 
 @pytest.fixture
-def mock_balco500_unit(mock_modbus_connection: MockModbusConnection) -> MockModbusUnit:
-    """A Balco 500 on unit ``UNIT_ID``, with registers captured from a real one."""
-    unit = mock_modbus_connection.for_unit(UNIT_ID)
-    unit.load_raw(load_json_object_fixture("balco500_registers.json", DOMAIN))
-    return unit
-
-
-@pytest.fixture
-def mock_balco500_config_entry(mock_balco500_unit: MockModbusUnit) -> MockConfigEntry:
-    """A BLUETTI Modbus config entry for a Balco 500."""
-    return MockConfigEntry(
-        domain=DOMAIN,
-        entry_id=ENTRY_ID,
-        unique_id=SERIAL,
-        title="Balco 500",
-        data=bluetti_data(),
-    )
-
-
-@pytest.fixture
-def mock_config_entry(mock_modbus_unit: MockModbusUnit) -> MockConfigEntry:
+def mock_config_entry(mock_modbus_unit: MockModbusUnit, model: str) -> MockConfigEntry:
     """A BLUETTI Modbus config entry for the seeded device."""
     return MockConfigEntry(
         domain=DOMAIN,
         entry_id=ENTRY_ID,
         unique_id=SERIAL,
-        title="Balco 260",
+        title=model,
         data=bluetti_data(),
     )

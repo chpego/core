@@ -14,7 +14,13 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryError, ConfigEntryNotReady
 from homeassistant.helpers import device_registry as dr
 
-from .const import CONF_UNIT_ID, DOMAIN, SCAN_INTERVAL, SETTINGS_SCAN_INTERVAL
+from .const import (
+    CONF_UNIT_ID,
+    DOMAIN,
+    SCAN_INTERVAL,
+    SETTINGS_FIELDS,
+    SETTINGS_SCAN_INTERVAL,
+)
 from .coordinator import (
     BluettiModbusConfigEntry,
     BluettiModbusDataUpdateCoordinator,
@@ -28,7 +34,6 @@ from .device import (
     identity_device,
     pack_summary,
     restricted_device,
-    settings_device,
 )
 from .entity import bluetti_modbus_device_info
 
@@ -42,14 +47,6 @@ async def async_setup_entry(
     params = ModbusTcpParams(host=entry.data[CONF_HOST], port=entry.data[CONF_PORT])
     try:
         unit = async_get_unit(hass, entry, params, entry.data[CONF_UNIT_ID])
-        summary_unit = async_get_unit(hass, entry, params, AGGREGATE_SLAVE_ID)
-        pack_units = {
-            unit_id: async_get_unit(hass, entry, params, unit_id)
-            for unit_id in range(
-                EXPANSION_PACK_FIRST_SLAVE_ID,
-                EXPANSION_PACK_FIRST_SLAVE_ID + MAX_BATTERY_PACKS,
-            )
-        }
     except ModbusDeviceInUseError as err:
         # The device is already in use over different link settings, which
         # one shared connection cannot honour.
@@ -75,25 +72,35 @@ async def async_setup_entry(
             translation_key="wrong_device",
         )
 
+    summary = None
+    packs = None
+    if model.has_packs:
+        summary = pack_summary(async_get_unit(hass, entry, params, AGGREGATE_SLAVE_ID))
+        packs = {
+            unit_id: expansion_pack(async_get_unit(hass, entry, params, unit_id))
+            for unit_id in range(
+                EXPANSION_PACK_FIRST_SLAVE_ID,
+                EXPANSION_PACK_FIRST_SLAVE_ID + MAX_BATTERY_PACKS,
+            )
+        }
+
     coordinator = BluettiModbusDataUpdateCoordinator(
         hass,
         entry,
         restricted_device(unit, model),
         name="readings",
         update_interval=SCAN_INTERVAL,
-        pack_summary=pack_summary(summary_unit) if model.has_packs else None,
-        packs={
-            unit_id: expansion_pack(pack_unit)
-            for unit_id, pack_unit in pack_units.items()
-        }
-        if model.has_packs
-        else None,
+        pack_summary=summary,
+        packs=packs,
     )
     await coordinator.async_config_entry_first_refresh()
+    settings_device = model.device_class(unit)
+    # With the serial number, so settings only come from this entry's device.
+    settings_device.restrict_fields(SETTINGS_FIELDS | {"d_serial"})
     settings = BluettiModbusDataUpdateCoordinator(
         hass,
         entry,
-        settings_device(unit, model),
+        settings_device,
         name="settings",
         update_interval=SETTINGS_SCAN_INTERVAL,
     )
