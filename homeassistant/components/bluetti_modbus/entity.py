@@ -9,21 +9,21 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN, MODEL, MODEL_ID
+from .const import DOMAIN
 from .coordinator import BluettiModbusConfigEntry, BluettiModbusDataUpdateCoordinator
 
 
 def bluetti_modbus_device_info(
-    serial: str, sw_version: str, *, host: str
+    serial: str, sw_version: str, *, host: str, model: str, model_id: str
 ) -> DeviceInfo:
     """Return device information for a BLUETTI Modbus device."""
     return DeviceInfo(
         configuration_url=str(URL.build(scheme="http", host=host)),
         identifiers={(DOMAIN, serial)},
         manufacturer="BLUETTI",
-        model=MODEL,
-        model_id=MODEL_ID,
-        name=MODEL,
+        model=model,
+        model_id=model_id,
+        name=model,
         serial_number=serial,
         sw_version=sw_version,
     )

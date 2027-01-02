@@ -420,6 +420,7 @@ async def async_setup_entry(
     async_add_entities(
         BluettiModbusSensor(entry=entry, description=description)
         for description in SENSOR_DESCRIPTIONS
+        if description.key in entry.runtime_data.fields
     )
 
     coordinator = entry.runtime_data.coordinator

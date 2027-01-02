@@ -4,7 +4,6 @@ from bluetti_modbus_lib import (
     AGGREGATE_SLAVE_ID,
     EXPANSION_PACK_FIRST_SLAVE_ID,
     MAX_BATTERY_PACKS,
-    Balco260,
 )
 from modbus_connection import ModbusError, ModbusTcpParams
 
@@ -15,19 +14,22 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryError, ConfigEntryNotReady
 from homeassistant.helpers import device_registry as dr
 
-from .const import (
-    CONF_UNIT_ID,
-    DOMAIN,
-    SCAN_INTERVAL,
-    SETTINGS_FIELDS,
-    SETTINGS_SCAN_INTERVAL,
-)
+from .const import CONF_UNIT_ID, DOMAIN, SCAN_INTERVAL, SETTINGS_SCAN_INTERVAL
 from .coordinator import (
     BluettiModbusConfigEntry,
     BluettiModbusDataUpdateCoordinator,
     BluettiModbusRuntimeData,
+    is_unreachable,
 )
-from .device import bms_device, expansion_pack, pack_summary, restricted_device
+from .device import (
+    MODELS,
+    bms_device,
+    expansion_pack,
+    identity_device,
+    pack_summary,
+    restricted_device,
+    settings_device,
+)
 from .entity import bluetti_modbus_device_info
 
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.NUMBER, Platform.SELECT, Platform.SENSOR]
@@ -56,27 +58,42 @@ async def async_setup_entry(
             translation_key="link_settings_in_use",
         ) from err
 
-    device = restricted_device(unit)
+    identity = identity_device(unit)
+    try:
+        await identity.async_update_with_retry()
+    except ModbusError as err:
+        raise ConfigEntryNotReady(
+            translation_domain=DOMAIN,
+            translation_key=(
+                "device_unreachable" if is_unreachable(err) else "communication_error"
+            ),
+        ) from err
+    model_id = identity.values["d_inverter_type"]
+    if (model := MODELS.get(model_id)) is None:
+        raise ConfigEntryNotReady(
+            translation_domain=DOMAIN,
+            translation_key="wrong_device",
+        )
+
     coordinator = BluettiModbusDataUpdateCoordinator(
         hass,
         entry,
-        device,
+        restricted_device(unit, model),
         name="readings",
         update_interval=SCAN_INTERVAL,
-        pack_summary=pack_summary(summary_unit),
+        pack_summary=pack_summary(summary_unit) if model.has_packs else None,
         packs={
             unit_id: expansion_pack(pack_unit)
             for unit_id, pack_unit in pack_units.items()
-        },
+        }
+        if model.has_packs
+        else None,
     )
     await coordinator.async_config_entry_first_refresh()
-    settings_device = Balco260(unit)
-    # With the serial number, so settings only come from this entry's device.
-    settings_device.restrict_fields(SETTINGS_FIELDS | {"d_serial"})
     settings = BluettiModbusDataUpdateCoordinator(
         hass,
         entry,
-        settings_device,
+        settings_device(unit, model),
         name="settings",
         update_interval=SETTINGS_SCAN_INTERVAL,
     )
@@ -86,12 +103,12 @@ async def async_setup_entry(
     # Firmware versions come from the first refresh's own values - device
     # identity, so they go on DeviceInfo rather than becoming sensors.
     values = coordinator.data
-    sw_version = (
-        f"ARM {values['d_ver_arm']}, DSP {values['d_ver_dsp']}, "
-        f"IoT {values['d_iot_ver']}"
-    )
+    sw_version = f"DSP {values['d_ver_dsp']}, IoT {values['d_iot_ver']}"
+    # The Balco 500 has no ARM version.
+    if "d_ver_arm" in values:
+        sw_version = f"ARM {values['d_ver_arm']}, {sw_version}"
     # The built-in battery is a child device, which has no firmware of its own.
-    bms = bms_device(unit)
+    bms = bms_device(unit, model)
     try:
         await bms.async_update_with_retry()
     except ModbusError as err:
@@ -105,7 +122,11 @@ async def async_setup_entry(
     # The first refresh only succeeds when this matches the entry's unique ID.
     serial = str(values["d_serial"])
     device_info = bluetti_modbus_device_info(
-        serial, sw_version, host=entry.data[CONF_HOST]
+        serial,
+        sw_version,
+        host=entry.data[CONF_HOST],
+        model=model.name,
+        model_id=model_id,
     )
     # Registered up front: the built-in battery is a child of this device.
     device_entry = dr.async_get(hass).async_get_or_create_from_info(
@@ -117,6 +138,7 @@ async def async_setup_entry(
         device_info=device_info,
         device_id=device_entry.id,
         serial=serial,
+        fields=frozenset(model.device_class(unit).field_names()),
     )
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)

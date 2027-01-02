@@ -3,13 +3,13 @@
 from enum import IntFlag
 from typing import Any
 
-from bluetti_modbus_lib import Balco260
 from modbus_connection import ModbusError
 
 from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.core import HomeAssistant
 
 from .coordinator import BluettiModbusConfigEntry
+from .device import MODELS, BalcoDevice
 
 TO_REDACT = {"d_serial", "b_serial"}
 
@@ -17,12 +17,13 @@ TO_REDACT = {"d_serial", "b_serial"}
 # the ones this integration does not poll, should its read plan grow.
 SERIAL_ADDRESSES = frozenset(
     address
-    for field in (Balco260.d_serial, Balco260.b_serial, Balco260.d_iot_serial)
+    for device in (model.device_class for model in MODELS.values())
+    for field in (device.d_serial, device.b_serial, device.d_iot_serial)
     for address in range(field.address, field.address + field.count)
 )
 
 
-async def _async_raw_registers(device: Balco260) -> dict[str, Any]:
+async def _async_raw_registers(device: BalcoDevice) -> dict[str, Any]:
     """Read the device's registers, leaving out every serial number."""
     try:
         raw = await device.async_read_raw(notify=False)

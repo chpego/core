@@ -21,9 +21,9 @@ from homeassistant.helpers.selector import (
 )
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
-from .const import CONF_UNIT_ID, DEFAULT_PORT, DEFAULT_UNIT_ID, DOMAIN, MODEL, MODEL_ID
+from .const import CONF_UNIT_ID, DEFAULT_PORT, DEFAULT_UNIT_ID, DOMAIN
 from .coordinator import BluettiModbusConfigEntry
-from .device import restricted_device
+from .device import MODELS, identity_device
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -67,6 +67,7 @@ class BluettiModbusFlowHandler(ConfigFlow, domain=DOMAIN):
     VERSION = 1
 
     _discovered: dict[str, Any]
+    _model: str
     _host: str | None = None
 
     @override
@@ -95,7 +96,7 @@ class BluettiModbusFlowHandler(ConfigFlow, domain=DOMAIN):
                 # discovery of it is replaced rather than blocking this setup.
                 await self.async_set_unique_id(serial, raise_on_progress=False)
                 self._abort_if_unique_id_configured()
-                return self.async_create_entry(title=MODEL, data=user_input)
+                return self.async_create_entry(title=self._model, data=user_input)
 
         return self.async_show_form(
             step_id="user", data_schema=STEP_USER, errors=errors
@@ -145,7 +146,7 @@ class BluettiModbusFlowHandler(ConfigFlow, domain=DOMAIN):
             )
 
         self._discovered = data
-        self.context["title_placeholders"] = {"name": MODEL, "host": host}
+        self.context["title_placeholders"] = {"name": self._model, "host": host}
         return await self.async_step_zeroconf_confirm()
 
     @override
@@ -158,12 +159,12 @@ class BluettiModbusFlowHandler(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         """Confirm setting up a discovered power station."""
         if user_input is not None:
-            return self.async_create_entry(title=MODEL, data=self._discovered)
+            return self.async_create_entry(title=self._model, data=self._discovered)
 
         return self.async_show_form(
             step_id="zeroconf_confirm",
             description_placeholders={
-                "name": MODEL,
+                "name": self._model,
                 "host": self._discovered[CONF_HOST],
             },
         )
@@ -209,7 +210,7 @@ class BluettiModbusFlowHandler(ConfigFlow, domain=DOMAIN):
             async with async_get_temporary_unit(
                 self.hass, params, data[CONF_UNIT_ID]
             ) as unit:
-                device = restricted_device(unit)
+                device = identity_device(unit)
                 await device.async_update_with_retry()
         except ModbusDeviceInUseError:
             # Claimed by another entry with link settings one shared connection
@@ -221,8 +222,9 @@ class BluettiModbusFlowHandler(ConfigFlow, domain=DOMAIN):
             _LOGGER.exception("Unexpected exception while probing the device")
             return {"base": "unknown"}, None
 
-        if device.values.get("d_inverter_type") != MODEL_ID:
+        if (model := MODELS.get(device.values["d_inverter_type"])) is None:
             return {"base": "unsupported_device"}, None
+        self._model = model.name
         serial = device.values.get("d_serial")
         if not serial:
             return {"base": "invalid_serial"}, None

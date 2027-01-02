@@ -1,8 +1,11 @@
-"""The device object shared by setup and the config flow."""
+"""The device objects shared by setup and the config flow."""
+
+from dataclasses import dataclass
 
 from bluetti_modbus_lib import (
     AGGREGATE_SUMMARY_FIELDS,
     Balco260,
+    Balco500,
     aggregate_pack_summary_component,
     battery_pack_component,
 )
@@ -10,15 +13,48 @@ from modbus_connection import ModbusUnit
 
 from .const import EXCLUDED_FIELDS, SETTINGS_FIELDS
 
+type BalcoDevice = Balco260 | Balco500
 
-def restricted_device(unit: ModbusUnit) -> Balco260:
-    """Return the power station with EXCLUDED_FIELDS left out of its read plan.
 
-    Used for the config flow's probe as well as for setup, so both read the
-    same registers. The settings are read on their own poll. The pack summary
-    is left out too: it reads 0 at the device's own unit ID.
+@dataclass(frozen=True, kw_only=True)
+class BluettiModbusModel:
+    """A supported power station model."""
+
+    name: str
+    device_class: type[BalcoDevice]
+    # Whether the pack summary and the expansion packs are read.
+    has_packs: bool
+
+
+# By the inverter type the device reports over Modbus.
+MODELS: dict[str, BluettiModbusModel] = {
+    "Balco260": BluettiModbusModel(
+        name="Balco 260", device_class=Balco260, has_packs=True
+    ),
+    "Balco500": BluettiModbusModel(
+        name="Balco 500", device_class=Balco500, has_packs=False
+    ),
+}
+
+
+def identity_device(unit: ModbusUnit) -> Balco260:
+    """Return a device restricted to the inverter type and serial number.
+
+    Every supported model serves both at the same addresses, so they can be
+    read before the model is known.
     """
     device = Balco260(unit)
+    device.restrict_fields({"d_inverter_type", "d_serial"})
+    return device
+
+
+def restricted_device(unit: ModbusUnit, model: BluettiModbusModel) -> BalcoDevice:
+    """Return the power station with EXCLUDED_FIELDS left out of its read plan.
+
+    The settings are read on their own poll. The pack summary is left out
+    too: it reads 0 at the device's own unit ID.
+    """
+    device = model.device_class(unit)
     left_out = EXCLUDED_FIELDS | SETTINGS_FIELDS | AGGREGATE_SUMMARY_FIELDS
     device.restrict_fields(
         name for name in device.field_names() if name not in left_out
@@ -26,12 +62,20 @@ def restricted_device(unit: ModbusUnit) -> Balco260:
     return device
 
 
-def bms_device(unit: ModbusUnit) -> Balco260:
+def settings_device(unit: ModbusUnit, model: BluettiModbusModel) -> BalcoDevice:
+    """Return the power station restricted to its settings."""
+    device = model.device_class(unit)
+    # With the serial number, so settings only come from this entry's device.
+    device.restrict_fields(SETTINGS_FIELDS | {"d_serial"})
+    return device
+
+
+def bms_device(unit: ModbusUnit, model: BluettiModbusModel) -> BalcoDevice:
     """Return the power station restricted to its battery's BMS version.
 
     Read once at setup: it only goes into the device's software version.
     """
-    device = Balco260(unit)
+    device = model.device_class(unit)
     device.restrict_fields({"b_ver_count", "b_ver_1"})
     return device
 

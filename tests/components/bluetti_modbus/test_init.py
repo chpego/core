@@ -3,7 +3,7 @@
 import logging
 from unittest.mock import patch
 
-from bluetti_modbus_lib import AGGREGATE_SLAVE_ID, get_device
+from bluetti_modbus_lib import AGGREGATE_SLAVE_ID, Balco260, get_device
 from freezegun.api import FrozenDateTimeFactory
 from modbus_connection import (
     AcknowledgeError,
@@ -168,18 +168,45 @@ async def test_built_in_battery_entity_keeps_its_entity_id(
     assert hass.states.get(VOLTAGE_ENTITY) is None
 
 
-async def test_setup_retry_when_device_unresponsive(
+@pytest.mark.parametrize(
+    ("error", "translation_key"),
+    [
+        pytest.param(
+            ModbusTimeoutError("timed out"), "device_unreachable", id="timeout"
+        ),
+        pytest.param(AcknowledgeError(), "communication_error", id="still_busy"),
+    ],
+)
+async def test_setup_retry_when_device_unreadable(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
     mock_modbus_unit: MockModbusUnit,
+    error: Exception,
+    translation_key: str,
 ) -> None:
-    """A device that answers nothing puts the entry in setup retry."""
-    mock_modbus_unit.fail_requests(ModbusTimeoutError("timed out"))
+    """A device that can't be read puts the entry in setup retry."""
+    mock_modbus_unit.fail_requests(error)
 
     await setup_integration(hass, mock_config_entry)
 
     assert mock_config_entry.state is ConfigEntryState.SETUP_RETRY
-    assert mock_config_entry.error_reason_translation_key == "device_unreachable"
+    assert mock_config_entry.error_reason_translation_key == translation_key
+
+
+async def test_setup_retry_when_the_model_is_not_supported(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_modbus_unit: MockModbusUnit,
+) -> None:
+    """Another kind of device answering at the address is not set up."""
+    field = Balco260.d_inverter_type
+    for offset, word in enumerate(field.encode("EP2000")):
+        mock_modbus_unit.holding[field.address + offset] = word
+
+    await setup_integration(hass, mock_config_entry)
+
+    assert mock_config_entry.state is ConfigEntryState.SETUP_RETRY
+    assert mock_config_entry.error_reason_translation_key == "wrong_device"
 
 
 async def test_setup_retry_when_bms_version_unreadable(

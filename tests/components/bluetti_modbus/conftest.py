@@ -88,6 +88,26 @@ def mock_modbus_unit(mock_modbus_connection: MockModbusConnection) -> MockModbus
 
 
 @pytest.fixture
+def mock_balco500_unit(mock_modbus_connection: MockModbusConnection) -> MockModbusUnit:
+    """A Balco 500 on unit ``UNIT_ID``, with registers captured from a real one."""
+    unit = mock_modbus_connection.for_unit(UNIT_ID)
+    unit.load_raw(load_json_object_fixture("balco500_registers.json", DOMAIN))
+    return unit
+
+
+@pytest.fixture
+def mock_balco500_config_entry(mock_balco500_unit: MockModbusUnit) -> MockConfigEntry:
+    """A BLUETTI Modbus config entry for a Balco 500."""
+    return MockConfigEntry(
+        domain=DOMAIN,
+        entry_id=ENTRY_ID,
+        unique_id=SERIAL,
+        title="Balco 500",
+        data=bluetti_data(),
+    )
+
+
+@pytest.fixture
 def mock_config_entry(mock_modbus_unit: MockModbusUnit) -> MockConfigEntry:
     """A BLUETTI Modbus config entry for the seeded device."""
     return MockConfigEntry(

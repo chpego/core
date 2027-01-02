@@ -14,6 +14,7 @@
   "requirements": ["bluetti-modbus==0.83.0"],
   "zeroconf": [
     { "name": "bluetti hems*", "type": "_http._tcp.local." },
-    { "properties": { "model": "balco260" }, "type": "_bluetti._tcp.local." }
+    { "properties": { "model": "balco260" }, "type": "_bluetti._tcp.local." },
+    { "properties": { "model": "balco500" }, "type": "_bluetti._tcp.local." }
   ]
 }

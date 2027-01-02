@@ -7,10 +7,6 @@ DOMAIN: Final = "bluetti_modbus"
 
 CONF_UNIT_ID: Final = "unit_id"
 
-MODEL: Final = "Balco 260"
-# The inverter type the device reports over Modbus.
-MODEL_ID: Final = "Balco260"
-
 # BLUETTI's factory defaults.
 DEFAULT_PORT: Final = 502
 DEFAULT_UNIT_ID: Final = 1
@@ -71,7 +67,14 @@ EXCLUDED_FIELDS: Final = frozenset(
         "g_1_i_p",
         "ac_1_o_p",
         "d_inverter_1_p",
+        # Reads "Stop" on a Balco 500 whose inverter is running.
         "d_inverter_1_status",
+        # Balco 500 only, and never seen changing on a real unit yet.
+        "pv_ac_p_local",
+        "g_o_e_local",
+        "pv_i_e_local",
+        "pv_ac_e_local",
+        "b_t_avg",
         # Identity of the battery pack and IoT module, not of this device.
         "b_type",
         "b_serial",

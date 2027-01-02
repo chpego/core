@@ -451,6 +451,12 @@ ZEROCONF = {
                 "model": "balco260",
             },
         },
+        {
+            "domain": "bluetti_modbus",
+            "properties": {
+                "model": "balco500",
+            },
+        },
     ],
     "_bond._tcp.local.": [
         {

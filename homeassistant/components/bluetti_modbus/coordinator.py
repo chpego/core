@@ -19,6 +19,7 @@ from homeassistant.helpers.update_coordinator import (
 )
 
 from .const import DOMAIN
+from .device import BalcoDevice
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -26,6 +27,14 @@ _LOGGER = logging.getLogger(__name__)
 _UNREACHABLE_ERRORS = (ModbusConnectionError, ModbusProtocolError, TimeoutError)
 
 type BluettiModbusConfigEntry = ConfigEntry[BluettiModbusRuntimeData]
+
+
+def is_unreachable(err: ModbusError) -> bool:
+    """Return whether the device gave no usable answer at all."""
+    # The library wraps the backend error as the cause.
+    return isinstance(err, _UNREACHABLE_ERRORS) or isinstance(
+        err.__cause__, _UNREACHABLE_ERRORS
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -50,7 +59,7 @@ class BluettiModbusDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self,
         hass: HomeAssistant,
         entry: BluettiModbusConfigEntry,
-        device: Balco260,
+        device: BalcoDevice,
         *,
         name: str,
         update_interval: timedelta,
@@ -81,10 +90,7 @@ class BluettiModbusDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         try:
             await self.device.async_update_with_retry()
         except ModbusError as err:
-            # The library wraps the backend error as the cause.
-            if isinstance(err, _UNREACHABLE_ERRORS) or isinstance(
-                err.__cause__, _UNREACHABLE_ERRORS
-            ):
+            if is_unreachable(err):
                 raise UpdateFailedUnreachable(
                     translation_domain=DOMAIN,
                     translation_key="device_unreachable",
@@ -196,3 +202,5 @@ class BluettiModbusRuntimeData:
     device_info: DeviceInfo
     device_id: str
     serial: str
+    # Every field the model has, also those read outside the readings poll.
+    fields: frozenset[str]
