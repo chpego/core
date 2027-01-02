@@ -12,8 +12,7 @@ from modbus_connection import (
     ModbusConnectionError,
     ModbusTimeoutError,
 )
-from modbus_connection.exceptions import IllegalDataAddressError
-from modbus_connection.mock import MockModbusConnection, MockModbusUnit
+from modbus_connection.mock import MockModbusConnection, MockModbusUnit, ReadEvent
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
@@ -292,25 +291,6 @@ async def test_user_flow_already_configured(
     assert result["reason"] == "already_configured"
 
 
-async def test_user_flow_probes_only_the_fields_setup_reads(
-    hass: HomeAssistant, mock_modbus_unit: MockModbusUnit
-) -> None:
-    """A register setup leaves out of its read plan is not read by the probe either."""
-    excluded = get_device("balco260").get_field("b_protect")
-    assert excluded is not None
-    mock_modbus_unit.fail_read(excluded.address, IllegalDataAddressError())
-
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": SOURCE_USER}
-    )
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], _user_input()
-    )
-
-    assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["result"].unique_id == SERIAL
-
-
 @pytest.mark.parametrize(
     ("host", "unit_id"),
     [
@@ -403,6 +383,20 @@ async def test_zeroconf_flow(
     assert result["title"] == model
     assert result["data"] == bluetti_data()
     assert result["result"].unique_id == SERIAL
+
+
+async def test_probe_only_reads_the_identity(
+    hass: HomeAssistant, mock_modbus_unit: MockModbusUnit
+) -> None:
+    """The probe reads the model and serial number, and no telemetry."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_ZEROCONF}, data=_zeroconf_info()
+    )
+
+    assert result["type"] is FlowResultType.FORM
+    assert mock_modbus_unit.read_events == [
+        ReadEvent(register_type="holding", address=50200, count=10)
+    ]
 
 
 async def test_zeroconf_known_address_is_not_probed(
